@@ -143,6 +143,62 @@ class AboutContactPage extends StatelessWidget {
             ),
             const SizedBox(height: AppSpacing.xl),
 
+            // بخش حمایت از توسعه، نقشه راه و مشارکت/سرمایه‌گذاری
+            const SectionTitle(title: 'نقشه راه و مشارکت در توسعه'),
+            const SizedBox(height: AppSpacing.md),
+            GlassCard(
+              padding: const EdgeInsets.all(AppSpacing.lg),
+              border: Border.all(
+                color: colorScheme.primary.withValues(alpha: 0.28),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      const StatusBadge(
+                        label: 'دعوت به همکاری و حمایت',
+                        isSuccess: true,
+                        icon: Icons.rocket_launch_outlined,
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: AppSpacing.md),
+                  Text(
+                    'هدف ما: تبدیل «قولنامه من» به امن‌ترین پلتفرم معاملات خودرو در کشور',
+                    style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                          color: isDark ? Colors.white : AppTheme.secondary,
+                          fontWeight: FontWeight.w800,
+                          height: 1.5,
+                        ),
+                  ),
+                  const SizedBox(height: AppSpacing.sm),
+                  Text(
+                    'این پروژه با هدف شفاف‌سازی معاملات و جلوگیری از کلاهبرداری در خرید و فروش خودرو و موتور آغاز شده است. در گام‌های بعدی، قصد داریم با تامین زیرساخت فنی و مجوزهای لازم، اتصال به سامانه‌های رسمی زیر را در برنامه فراهم کنیم:\n'
+                    '• استعلام وضعیت و پلاک از پلیس راهور\n'
+                    '• احراز هویت برخط از طریق سامانه ثبت احوال\n'
+                    '• استعلام سوابق و اصالت بیمه‌نامه از بیمه مرکزی\n\n'
+                    'اگر از این محصول استفاده می‌کنید و آن را ارزشمند می‌دانید، می‌توانید به‌عنوان حامی در سرعت‌بخشیدن به توسعه آن سهیم باشید. همچنین از سرمایه‌گذاران، نمایشگاه‌داران بزرگ و فعالان حوزه خودرو برای مشارکت و سرمایه‌گذاری در توسعه این پلتفرم دعوت می‌کنیم با ما در تماس باشند.',
+                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                          height: 1.75,
+                          color: colorScheme.onSurfaceVariant,
+                        ),
+                  ),
+                  const SizedBox(height: AppSpacing.md),
+                  PrimaryButton(
+                    label: 'هماهنگی حمایت یا سرمایه‌گذاری (@amirr_m1997)',
+                    icon: Icons.handshake_outlined,
+                    onPressed: () => _copy(
+                      context,
+                      'آیدی تلگرام و اینستاگرام جهت مشارکت',
+                      '@amirr_m1997',
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: AppSpacing.xl),
+
             // راه‌های ارتباط با ما
             const SectionTitle(title: 'راه‌های ارتباط با ما'),
             const SizedBox(height: AppSpacing.md),
