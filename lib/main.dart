@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'about_page.dart';
+import 'auth_page.dart';
 import 'data/legal_data.dart';
 import 'education_page.dart';
 import 'pdf_export.dart';
@@ -1096,6 +1097,22 @@ ${_otherAgreements.text.trim().isEmpty ? '' : '\nسایر توافقات حین 
                 Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
+                    GlassCard(
+                      padding: EdgeInsets.zero,
+                      borderRadius: 999,
+                      child: IconButton(
+                        tooltip: 'حساب کاربری',
+                        icon: const Icon(Icons.person_outline_rounded, size: 20),
+                        onPressed: () {
+                          Navigator.of(context).push(
+                            MaterialPageRoute(
+                              builder: (_) => const AuthPage(),
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                    const SizedBox(width: AppSpacing.xs),
                     GlassCard(
                       padding: EdgeInsets.zero,
                       borderRadius: 999,
