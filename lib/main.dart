@@ -229,6 +229,52 @@ class ThousandsSeparatorInputFormatter extends TextInputFormatter {
   }
 }
 
+/// تبدیل تاریخ میلادی به شمسی (بدون نیاز به پکیج خارجی)
+String toJalaliDateString(DateTime dt) {
+  int gy = dt.year;
+  int gm = dt.month;
+  int gd = dt.day;
+  const gdm = [0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334];
+  int gy2 = (gm > 2) ? (gy + 1) : gy;
+  int days = 355666 +
+      (365 * gy) +
+      ((gy2 + 3) ~/ 4) -
+      ((gy2 + 99) ~/ 100) +
+      ((gy2 + 399) ~/ 400) +
+      gd +
+      gdm[gm - 1];
+  int jy = -1595 + (33 * (days ~/ 12053));
+  days %= 12053;
+  jy += 4 * (days ~/ 1461);
+  days %= 1461;
+  if (days > 365) {
+    jy += (days - 1) ~/ 365;
+    days = (days - 1) % 365;
+  }
+  int jm = (days < 186) ? 1 + (days ~/ 31) : 7 + ((days - 186) ~/ 30);
+  int jd = 1 + ((days < 186) ? (days % 31) : ((days - 186) % 30));
+  final mm = jm.toString().padLeft(2, '0');
+  final dd = jd.toString().padLeft(2, '0');
+  return '$jy/$mm/$dd';
+}
+
+/// مدل نگهداری اطلاعات هر فقره چک در قرارداد
+class ChequeItem {
+  final TextEditingController sayadiNo = TextEditingController();
+  final TextEditingController issuerName = TextEditingController();
+  final TextEditingController bankName = TextEditingController();
+  final TextEditingController amount = TextEditingController();
+  final TextEditingController dueDate = TextEditingController();
+
+  void dispose() {
+    sayadiNo.dispose();
+    issuerName.dispose();
+    bankName.dispose();
+    amount.dispose();
+    dueDate.dispose();
+  }
+}
+
 class _ContractFormPageState extends State<ContractFormPage> {
   bool _showHome = true;
   bool _isSigning = false;
@@ -236,11 +282,30 @@ class _ContractFormPageState extends State<ContractFormPage> {
   String _vehicleCategory = 'خودرو';
   String _currency = 'تومان';
   String _plateType = 'ملی';
+  String _docStatus = 'سند آزاد (بدون رهن)';
+  bool _isInstallment = false;
+  bool _docStaysMortgaged = false;
+  final List<ChequeItem> _cheques = [];
 
   final _plateLeft2 = TextEditingController();
   final _plateLetter = TextEditingController();
   final _plateRight3 = TextEditingController();
   final _plateIran2 = TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    final now = DateTime.now();
+    final jalali = toJalaliDateString(now);
+    final hh = now.hour.toString().padLeft(2, '0');
+    final mm = now.minute.toString().padLeft(2, '0');
+    final deviceTag = (now.millisecondsSinceEpoch % 10000)
+        .toString()
+        .padLeft(4, '0');
+    _contractDate.text = jalali;
+    _signDate.text = jalali;
+    _contractNo.text = '${jalali.replaceAll('/', '')}-$hh$mm-$deviceTag';
+  }
 
   final _contractNo = TextEditingController();
   final _contractDate = TextEditingController();
@@ -370,6 +435,9 @@ class _ContractFormPageState extends State<ContractFormPage> {
     ]) {
       c.dispose();
     }
+    for (final ch in _cheques) {
+      ch.dispose();
+    }
     super.dispose();
   }
 
@@ -399,7 +467,13 @@ class _ContractFormPageState extends State<ContractFormPage> {
 
 ماده ۳ - بهای $v و شرایط پرداخت
 کل بهای $v عبارت است از مبلغ ${_val(_totalPrice)} $_currency به حروف ${_val(_totalPriceWords)}.
+وضعیت سند: $_docStatus${_isInstallment ? ' | نوع معامله: اقساطی' : ''}${_isInstallment && _docStaysMortgaged ? ' (سند تا تسویه کامل در رهن باقی می‌ماند)' : ''}.
 مبلغ پیش‌پرداخت/بیعانه ${_val(_prepayment)} $_currency در زمان امضای قرارداد پرداخت گردید. مبلغ پرداخت دوم ${_val(_secondPayment)} $_currency در تاریخ ${_val(_secondPaymentDate)} تعیین شد. مبلغ تسویه نهایی ${_val(_remainingPayment)} $_currency هم‌زمان با تحویل $v و انجام مراحل انتقال مالکیت/تعویض پلاک پرداخت می‌گردد.
+${_cheques.isEmpty ? '' : 'مشخصات چک‌های تحویلی:\n' + _cheques.asMap().entries.map((e) {
+      final i = e.key + 1;
+      final c = e.value;
+      return 'چک $i: شماره/صیادی ${_val(c.sayadiNo)} | صادرکننده: ${_val(c.issuerName)} | بانک: ${_val(c.bankName)} | مبلغ: ${_val(c.amount)} $_currency | سررسید: ${_val(c.dueDate)}';
+    }).join('\n')}
 ۳-۱ در صورت نیاز برای احراز اصالت و صحت چک یا حواله، طرفین معامله نسبت به استعلام رسمی اقدام می‌نمایند.
 ۳-۲ خریدار تا زمان تسویه کل بهای معامله هیچ حقی نسبت به درخواست انتقال قطعی سند ندارد و در صورت تاخیر یا عدم ایفای تعهد، طرف متخلف ملزم به جبران خسارت قراردادی می‌باشد.
 
@@ -895,6 +969,114 @@ ${_otherAgreements.text.trim().isEmpty ? '' : '\nسایر توافقات حین 
               keyboardType: TextInputType.number,
               inputFormatters: [ThousandsSeparatorInputFormatter()],
             ),
+            const Divider(height: AppSpacing.xl),
+            const SectionTitle(title: 'وضعیت سند و اقساط'),
+            const SizedBox(height: AppSpacing.sm),
+            DropdownButtonFormField<String>(
+              initialValue: _docStatus,
+              decoration: const InputDecoration(
+                labelText: 'وضعیت سند وسیله نقلیه',
+                prefixIcon: Icon(Icons.description_outlined, size: 20),
+              ),
+              items: const [
+                DropdownMenuItem(
+                  value: 'سند آزاد (بدون رهن)',
+                  child: Text('سند آزاد (بدون رهن)'),
+                ),
+                DropdownMenuItem(
+                  value: 'در رهن شرکت یا بانک',
+                  child: Text('در رهن شرکت یا بانک'),
+                ),
+              ],
+              onChanged: (v) {
+                if (v != null) setState(() => _docStatus = v);
+              },
+            ),
+            const SizedBox(height: AppSpacing.xs),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('خرید به‌صورت اقساطی است'),
+              value: _isInstallment,
+              onChanged: (v) => setState(() {
+                _isInstallment = v;
+                if (!v) _docStaysMortgaged = false;
+              }),
+            ),
+            if (_isInstallment)
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('سند تا تسویه کامل در رهن می‌ماند'),
+                value: _docStaysMortgaged,
+                onChanged: (v) => setState(() => _docStaysMortgaged = v),
+              ),
+            const Divider(height: AppSpacing.xl),
+            SectionTitle(
+              title: 'اطلاعات چک‌ها (${_cheques.length})',
+              trailing: TextButton.icon(
+                onPressed: () => setState(() => _cheques.add(ChequeItem())),
+                icon: const Icon(Icons.add_circle_outline, size: 18),
+                label: const Text('افزودن چک'),
+              ),
+            ),
+            const SizedBox(height: AppSpacing.sm),
+            for (int i = 0; i < _cheques.length; i++)
+              GlassCard(
+                margin: const EdgeInsets.only(bottom: AppSpacing.md),
+                padding: const EdgeInsets.all(AppSpacing.md),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          'چک شماره ${i + 1}',
+                          style: Theme.of(context).textTheme.titleSmall,
+                        ),
+                        IconButton(
+                          tooltip: 'حذف چک',
+                          icon: const Icon(
+                            Icons.delete_outline,
+                            size: 20,
+                            color: Colors.redAccent,
+                          ),
+                          onPressed: () {
+                            setState(() {
+                              _cheques[i].dispose();
+                              _cheques.removeAt(i);
+                            });
+                          },
+                        ),
+                      ],
+                    ),
+                    _field(
+                      _cheques[i].sayadiNo,
+                      'شماره چک / شناسه صیادی',
+                      keyboardType: TextInputType.number,
+                    ),
+                    _field(
+                      _cheques[i].issuerName,
+                      'نام صادرکننده چک',
+                    ),
+                    _field(
+                      _cheques[i].bankName,
+                      'نام بانک و شعبه',
+                    ),
+                    _field(
+                      _cheques[i].amount,
+                      'مبلغ چک ($_currency)',
+                      keyboardType: TextInputType.number,
+                      inputFormatters: [ThousandsSeparatorInputFormatter()],
+                    ),
+                    _field(
+                      _cheques[i].dueDate,
+                      'تاریخ سررسید چک',
+                      hint: 'مثال: 1405/11/15',
+                      icon: Icons.calendar_today_outlined,
+                    ),
+                  ],
+                ),
+              ),
           ],
         ),
       ),
@@ -932,9 +1114,40 @@ ${_otherAgreements.text.trim().isEmpty ? '' : '\nسایر توافقات حین 
         state: _currentStep > 7 ? StepState.complete : StepState.indexed,
         content: Column(
           children: [
-            _field(_transferCostBy, 'هزینه‌های انتقال و تعویض پلاک بر عهده',
-                hint: 'خریدار / فروشنده / بالمناصفه',
-                icon: Icons.handshake_outlined),
+            Padding(
+              padding: const EdgeInsets.only(bottom: AppSpacing.md),
+              child: DropdownButtonFormField<String>(
+                initialValue: const [
+                  'خریدار',
+                  'فروشنده',
+                  'بالمناصفه (۵۰/۵۰)',
+                  'طبق توافق طرفین',
+                ].contains(_transferCostBy.text)
+                    ? _transferCostBy.text
+                    : 'خریدار',
+                decoration: const InputDecoration(
+                  labelText: 'هزینه‌های انتقال و تعویض پلاک بر عهده',
+                  prefixIcon: Icon(Icons.handshake_outlined, size: 20),
+                ),
+                items: const [
+                  DropdownMenuItem(value: 'خریدار', child: Text('خریدار')),
+                  DropdownMenuItem(value: 'فروشنده', child: Text('فروشنده')),
+                  DropdownMenuItem(
+                    value: 'بالمناصفه (۵۰/۵۰)',
+                    child: Text('بالمناصفه (۵۰/۵۰)'),
+                  ),
+                  DropdownMenuItem(
+                    value: 'طبق توافق طرفین',
+                    child: Text('طبق توافق طرفین'),
+                  ),
+                ],
+                onChanged: (v) {
+                  if (v != null) {
+                    setState(() => _transferCostBy.text = v);
+                  }
+                },
+              ),
+            ),
             _field(_transferCostsNote,
                 'توضیحات خلافی، عوارض شهرداری، مالیات و دفترخانه',
                 hint: 'مثال: خلافی و عوارض تا روز تحویل بر عهده فروشنده است',
