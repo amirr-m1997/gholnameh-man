@@ -262,6 +262,23 @@ class _AuthPageState extends State<AuthPage> {
                       onPressed: _submit,
                     ),
                     const SizedBox(height: AppSpacing.sm),
+                    SecondaryOutlinedButton(
+                      label: 'ورود با حساب گوگل (Google)',
+                      icon: Icons.g_mobiledata_rounded,
+                      onPressed: () {
+                        const oauthUrl =
+                            '${SupabaseConfig.url}/auth/v1/authorize?provider=google';
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            duration: Duration(seconds: 5),
+                            content: Text(
+                              'اتصال گوگل در Supabase فعال است. آدرس ورود با گوگل: $oauthUrl',
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                    const SizedBox(height: AppSpacing.sm),
                     Text(
                       'استفاده از بخش‌های آفلاین تنظیم قولنامه و PDF بدون ورود هم همیشه رایگان و فعال است.',
                       textAlign: TextAlign.center,
