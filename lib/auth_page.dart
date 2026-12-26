@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import 'supabase_config.dart';
 import 'theme/app_theme.dart';
@@ -265,17 +266,23 @@ class _AuthPageState extends State<AuthPage> {
                     SecondaryOutlinedButton(
                       label: 'ورود با حساب گوگل (Google)',
                       icon: Icons.g_mobiledata_rounded,
-                      onPressed: () {
-                        const oauthUrl =
-                            '${SupabaseConfig.url}/auth/v1/authorize?provider=google';
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                            duration: Duration(seconds: 5),
-                            content: Text(
-                              'اتصال گوگل در Supabase فعال است. آدرس ورود با گوگل: $oauthUrl',
-                            ),
-                          ),
+                      onPressed: () async {
+                        final uri = Uri.parse(
+                          '${SupabaseConfig.url}/auth/v1/authorize?provider=google',
                         );
+                        final ok = await launchUrl(
+                          uri,
+                          mode: LaunchMode.externalApplication,
+                        );
+                        if (!ok && context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text(
+                                'امکان باز کردن صفحه ورود با گوگل وجود نداشت.',
+                              ),
+                            ),
+                          );
+                        }
                       },
                     ),
                     const SizedBox(height: AppSpacing.sm),
