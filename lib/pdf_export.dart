@@ -24,6 +24,10 @@ Future<void> printOrShareContractPdf({
   pw.Font? baseFont;
   pw.Font? boldFont;
 
+  // فونت‌های فارسی به‌صورت bundled در assetsِ اپ نگهداری می‌شوند و
+  // در همه پلتفرم‌ها offline در دسترس هستند. به‌دلیل دمای offlineِ اپ،
+  // هیچ fallbackِ شبکه‌ای (مانند PdfGoogleFonts) استفاده نمی‌کنیم؛ در صورت
+  // عدم وجود فونت، با پیام واضح خطای می‌دهیم تا کاربر مطلع شود.
   try {
     final regularData = await rootBundle.load('assets/fonts/Vazirmatn-Regular.ttf');
     baseFont = pw.Font.ttf(regularData);
@@ -33,14 +37,10 @@ Future<void> printOrShareContractPdf({
     } catch (_) {
       boldFont = baseFont;
     }
-  } catch (_) {
-    try {
-      baseFont = await PdfGoogleFonts.vazirmatnRegular();
-      boldFont = await PdfGoogleFonts.vazirmatnBold();
-    } catch (_) {
-      baseFont = null;
-      boldFont = null;
-    }
+  } catch (e) {
+    throw StateError(
+      'فونت فارسی برای تولید PDF یافت نشد. اپ را از یک buildِ کامل بازراه‌اندازی کنید. ($e)',
+    );
   }
 
   final doc = pw.Document(

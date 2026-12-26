@@ -4,15 +4,26 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'about_page.dart';
+import 'auth/oauth_controller.dart';
+import 'auth/supabase_auth.dart';
 import 'auth_page.dart';
 import 'data/legal_data.dart';
 import 'education_page.dart';
+import 'persistence/app_store.dart';
 import 'pdf_export.dart';
+import 'sample_contract.dart';
 import 'theme/app_theme.dart';
 import 'widgets/app_widgets.dart';
 import 'widgets/design_system.dart';
 
-void main() {
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await AppStore.init();
+  await SupabaseAuthClient.restore();
+  // شنونده‌ی global برای تکمیل جریان OAuth گوگل (هم کالد استارت، هم redirection).
+  OAuthController.attach(
+    onResult: (params) => SupabaseAuthClient.completeOAuth(params),
+  );
   runApp(const ContractApp());
 }
 
@@ -24,13 +35,18 @@ class ContractApp extends StatefulWidget {
 }
 
 class _ContractAppState extends State<ContractApp> {
-  ThemeMode _themeMode = ThemeMode.light;
+  late ThemeMode _themeMode;
+
+  @override
+  void initState() {
+    super.initState();
+    _themeMode = AppStore.themeIsDark ? ThemeMode.dark : ThemeMode.light;
+  }
 
   void _toggleTheme() {
-    setState(() {
-      _themeMode =
-          _themeMode == ThemeMode.light ? ThemeMode.dark : ThemeMode.light;
-    });
+    final next = _themeMode == ThemeMode.light ? ThemeMode.dark : ThemeMode.light;
+    setState(() => _themeMode = next);
+    AppStore.setThemeDark(next == ThemeMode.dark);
   }
 
   @override
@@ -72,12 +88,45 @@ class MainShell extends StatefulWidget {
 class _MainShellState extends State<MainShell> {
   int _tabIndex = 0;
 
-  final List<ContractClause> _clauses = createDefaultClauses();
-  final List<ChecklistItem> _sellerChecklist = createDefaultSellerChecklist();
-  final List<ChecklistItem> _buyerChecklist = createDefaultBuyerChecklist();
-  final List<ChecklistItem> _goldenChecklist =
-      createGoldenPrePurchaseChecklist();
-  final List<UserSuggestion> _suggestions = [];
+  late List<ContractClause> _clauses;
+  late List<ChecklistItem> _sellerChecklist;
+  late List<ChecklistItem> _buyerChecklist;
+  late List<ChecklistItem> _goldenChecklist;
+  late List<UserSuggestion> _suggestions;
+
+  @override
+  void initState() {
+    super.initState();
+    _clauses = AppStore.loadClauses();
+    _sellerChecklist = AppStore.loadChecklist(
+      'seller',
+      createDefaultSellerChecklist(),
+    );
+    _buyerChecklist = AppStore.loadChecklist(
+      'buyer',
+      createDefaultBuyerChecklist(),
+    );
+    _goldenChecklist = AppStore.loadChecklist(
+      'golden',
+      createGoldenPrePurchaseChecklist(),
+    );
+    _suggestions = AppStore.loadSuggestions();
+  }
+
+  /// ذخیره‌سازی همه داده‌های محلی پس از هر تغییر.
+  Future<void> _persist() async {
+    await AppStore.saveClauses(_clauses);
+    await AppStore.saveChecklist('seller', _sellerChecklist);
+    await AppStore.saveChecklist('buyer', _buyerChecklist);
+    await AppStore.saveChecklist('golden', _goldenChecklist);
+    await AppStore.saveSuggestions(_suggestions);
+  }
+
+  /// یک تغییر + persistence را با setState انجام می‌دهد.
+  Future<void> _onDataChanged() async {
+    setState(() {});
+    await _persist();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -89,20 +138,23 @@ class _MainShellState extends State<MainShell> {
       ),
       ClausesManagerPage(
         clauses: _clauses,
-        onChanged: () => setState(() {}),
+        onChanged: _onDataChanged,
       ),
       ChecklistPage(
         sellerItems: _sellerChecklist,
         buyerItems: _buyerChecklist,
-        onChanged: () => setState(() {}),
+        onChanged: _onDataChanged,
       ),
       LawsAndFeedbackPage(
         suggestions: _suggestions,
-        onAddSuggestion: (s) => setState(() => _suggestions.insert(0, s)),
+        onAddSuggestion: (s) {
+          setState(() => _suggestions.insert(0, s));
+          _persist();
+        },
       ),
       EducationPage(
         goldenItems: _goldenChecklist,
-        onChanged: () => setState(() {}),
+        onChanged: _onDataChanged,
       ),
     ];
 
@@ -213,18 +265,38 @@ class ThousandsSeparatorInputFormatter extends TextInputFormatter {
     if (digits.isEmpty) {
       return const TextEditingValue(text: '');
     }
+
+    // تعداد اعداد واقع در عرضcursor در متن قدیم.
+    final oldCursor = oldValue.selection.baseOffset.clamp(
+      0,
+      oldValue.text.length,
+    );
+    final cursorDigitCount = oldValue.text
+        .substring(0, oldCursor)
+        .replaceAll(RegExp(r'[^0-9]'), '')
+        .length;
+
+    // ساخت متن جدید و یادآوری offset هر اعداد (همانند قدیم، کاما بعد از اعداد).
     final buf = StringBuffer();
+    final digitOffsets = <int>[];
     for (int i = 0; i < digits.length; i++) {
-      final posFromEnd = digits.length - i;
       buf.write(digits[i]);
+      digitOffsets.add(buf.length);
+      final posFromEnd = digits.length - i;
       if (posFromEnd > 1 && posFromEnd % 3 == 1) {
         buf.write(',');
       }
     }
     final formatted = buf.toString();
+
+    // قرارداد cursor در متن جدید مطابق با تعداد اعداد قبل از cursor.
+    final target = cursorDigitCount.clamp(0, digits.length);
+    final cursorOffset =
+        target == 0 ? 0 : digitOffsets[target - 1];
+
     return TextEditingValue(
       text: formatted,
-      selection: TextSelection.collapsed(offset: formatted.length),
+      selection: TextSelection.collapsed(offset: cursorOffset),
     );
   }
 }
@@ -285,26 +357,45 @@ class _ContractFormPageState extends State<ContractFormPage> {
   String _docStatus = 'سند آزاد (بدون رهن)';
   bool _isInstallment = false;
   bool _docStaysMortgaged = false;
+  /// نقش کاربر در این معامله: 'خریدار' | 'فروشنده' | 'هیچکدام'
+  String _userRole = 'هیچکدام';
   final List<ChequeItem> _cheques = [];
+
+  /// فهرست خلاصه‌ی قراردادهای ذخیره‌شده (برای نمایش در صفحه‌ی خانه).
+  List<SavedContractMeta> _savedContracts = [];
 
   final _plateLeft2 = TextEditingController();
   final _plateLetter = TextEditingController();
   final _plateRight3 = TextEditingController();
   final _plateIran2 = TextEditingController();
 
+  String _draftId = _newId();
+
+  /// شناسه‌ی منحصربه‌فرد برای هر پیش‌نویس/قرارداد ذخیره‌شده.
+  static String _newId() {
+    final now = DateTime.now();
+    return '${now.microsecondsSinceEpoch.toString(36)}'
+        '${now.millisecondsSinceEpoch.toString(36)}';
+  }
+
+  /// شماره‌ی قرارداد: تاریخ شمسی + ساعت + دقیقه + ۴ رقم سريال دستگاه.
+  static String _generateContractNo(DateTime now) {
+    final jalali = toJalaliDateString(now);
+    final hh = now.hour.toString().padLeft(2, '0');
+    final mm = now.minute.toString().padLeft(2, '0');
+    final serial = AppStore.deviceSerial;
+    return '${jalali.replaceAll('/', '')}-$hh$mm-$serial';
+  }
+
   @override
   void initState() {
     super.initState();
     final now = DateTime.now();
     final jalali = toJalaliDateString(now);
-    final hh = now.hour.toString().padLeft(2, '0');
-    final mm = now.minute.toString().padLeft(2, '0');
-    final deviceTag = (now.millisecondsSinceEpoch % 10000)
-        .toString()
-        .padLeft(4, '0');
     _contractDate.text = jalali;
     _signDate.text = jalali;
-    _contractNo.text = '${jalali.replaceAll('/', '')}-$hh$mm-$deviceTag';
+    _contractNo.text = _generateContractNo(now);
+    _loadSavedContracts();
   }
 
   final _contractNo = TextEditingController();
@@ -447,6 +538,281 @@ class _ContractFormPageState extends State<ContractFormPage> {
     return t.isEmpty ? fallback : t;
   }
 
+  // ───────────────────────────────────────────────
+  // ذخیره‌سازی / بازگردانی状态 فرم برای persistence
+  // ───────────────────────────────────────────────
+
+  Map<String, TextEditingController> _controllers() => {
+        'contractNo': _contractNo,
+        'contractDate': _contractDate,
+        'contractPlace': _contractPlace,
+        'galleryName': _galleryName,
+        'galleryLicenseNo': _galleryLicenseNo,
+        'galleryPhone': _galleryPhone,
+        'galleryAddress': _galleryAddress,
+        'cancellationTerms': _cancellationTerms,
+        'transferCostsNote': _transferCostsNote,
+        'notaryOffice': _notaryOffice,
+        'ownershipTransferMethod': _ownershipTransferMethod,
+        'otherAgreements': _otherAgreements,
+        'disputeResolution': _disputeResolution,
+        'sellerName': _sellerName,
+        'sellerFather': _sellerFather,
+        'sellerNationalId': _sellerNationalId,
+        'sellerIdNo': _sellerIdNo,
+        'sellerPhone': _sellerPhone,
+        'sellerAddress': _sellerAddress,
+        'buyerName': _buyerName,
+        'buyerFather': _buyerFather,
+        'buyerNationalId': _buyerNationalId,
+        'buyerIdNo': _buyerIdNo,
+        'buyerPhone': _buyerPhone,
+        'buyerAddress': _buyerAddress,
+        'vehicleType': _vehicleType,
+        'vehicleModelYear': _vehicleModelYear,
+        'vehicleColor': _vehicleColor,
+        'plateNo': _plateNo,
+        'plateLeft2': _plateLeft2,
+        'plateLetter': _plateLetter,
+        'plateRight3': _plateRight3,
+        'plateIran2': _plateIran2,
+        'engineNo': _engineNo,
+        'chassisNo': _chassisNo,
+        'docNo': _docNo,
+        'mileage': _mileage,
+        'totalPrice': _totalPrice,
+        'totalPriceWords': _totalPriceWords,
+        'prepayment': _prepayment,
+        'secondPayment': _secondPayment,
+        'secondPaymentDate': _secondPaymentDate,
+        'remainingPayment': _remainingPayment,
+        'deliveryDate': _deliveryDate,
+        'deliveryTime': _deliveryTime,
+        'deliveryPlace': _deliveryPlace,
+        'vehicleCondition': _vehicleCondition,
+        'transferDate': _transferDate,
+        'transferCostBy': _transferCostBy,
+        'penaltyAmount': _penaltyAmount,
+        'witness1Name': _witness1Name,
+        'witness1NationalId': _witness1NationalId,
+        'witness2Name': _witness2Name,
+        'witness2NationalId': _witness2NationalId,
+        'signDate': _signDate,
+      };
+
+  List<List<List<double>>> _strokesToJson(List<List<Offset>> strokes) =>
+      strokes
+          .map((s) => s.map((p) => [p.dx, p.dy]).toList())
+          .toList();
+
+  void _strokesFromJson(List<List<List<dynamic>>> json,
+      List<List<Offset>> target) {
+    target.clear();
+    for (final s in json) {
+      final stroke = <Offset>[];
+      for (final p in s) {
+        stroke.add(Offset(
+          (p[0] as num).toDouble(),
+          (p[1] as num).toDouble(),
+        ));
+      }
+      target.add(stroke);
+    }
+  }
+
+  Map<String, dynamic> _exportForm() {
+    final map = <String, dynamic>{
+      'vehicleCategory': _vehicleCategory,
+      'currency': _currency,
+      'plateType': _plateType,
+      'docStatus': _docStatus,
+      'isInstallment': _isInstallment,
+      'docStaysMortgaged': _docStaysMortgaged,
+      'userRole': _userRole,
+      'showHome': _showHome,
+      'currentStep': _currentStep,
+      'cheques': _cheques
+          .map((c) => {
+                'sayadiNo': c.sayadiNo.text,
+                'issuerName': c.issuerName.text,
+                'bankName': c.bankName.text,
+                'amount': c.amount.text,
+                'dueDate': c.dueDate.text,
+              })
+          .toList(),
+      'sellerSignature': _strokesToJson(_sellerSignature),
+      'buyerSignature': _strokesToJson(_buyerSignature),
+      'witness1Signature': _strokesToJson(_witness1Signature),
+      'witness2Signature': _strokesToJson(_witness2Signature),
+    };
+    for (final e in _controllers().entries) {
+      map[e.key] = e.value.text;
+    }
+    return map;
+  }
+
+  void _importForm(Map<String, dynamic> s) {
+    _vehicleCategory = (s['vehicleCategory'] as String?) ?? 'خودرو';
+    _currency = (s['currency'] as String?) ?? 'تومان';
+    _plateType = (s['plateType'] as String?) ?? 'ملی';
+    _docStatus = (s['docStatus'] as String?) ?? 'سند آزاد (بدون رهن)';
+    _isInstallment = (s['isInstallment'] as bool?) ?? false;
+    _docStaysMortgaged = (s['docStaysMortgaged'] as bool?) ?? false;
+    _userRole = (s['userRole'] as String?) ?? 'هیچکدام';
+    _showHome = (s['showHome'] as bool?) ?? true;
+    _currentStep = (s['currentStep'] as int?) ?? 0;
+
+    for (final e in _controllers().entries) {
+      e.value.text = (s[e.key] as String?) ?? '';
+    }
+
+    // ساخت مجدد چک‌ها با controllerهای جدید.
+    for (final c in _cheques) {
+      c.dispose();
+    }
+    _cheques.clear();
+    final savedCheques = (s['cheques'] as List?)?.cast<Map<String, dynamic>>() ?? [];
+    for (final sc in savedCheques) {
+      final item = ChequeItem();
+      item.sayadiNo.text = (sc['sayadiNo'] as String?) ?? '';
+      item.issuerName.text = (sc['issuerName'] as String?) ?? '';
+      item.bankName.text = (sc['bankName'] as String?) ?? '';
+      item.amount.text = (sc['amount'] as String?) ?? '';
+      item.dueDate.text = (sc['dueDate'] as String?) ?? '';
+      _cheques.add(item);
+    }
+
+    _strokesFromJson(
+      (s['sellerSignature'] as List?)?.cast<List<List<List<dynamic>>>>() ?? const [],
+      _sellerSignature,
+    );
+    _strokesFromJson(
+      (s['buyerSignature'] as List?)?.cast<List<List<List<dynamic>>>>() ?? const [],
+      _buyerSignature,
+    );
+    _strokesFromJson(
+      (s['witness1Signature'] as List?)?.cast<List<List<List<dynamic>>>>() ?? const [],
+      _witness1Signature,
+    );
+    _strokesFromJson(
+      (s['witness2Signature'] as List?)?.cast<List<List<List<dynamic>>>>() ?? const [],
+      _witness2Signature,
+    );
+  }
+
+  String _draftTitle() {
+    final cat = _vehicleCategory;
+    final date = _contractDate.text.trim().isNotEmpty
+        ? _contractDate.text.trim()
+        : toJalaliDateString(DateTime.now());
+    final party = _sellerName.text.trim().isNotEmpty
+        ? _sellerName.text.trim()
+        : _buyerName.text.trim().isNotEmpty
+            ? _buyerName.text.trim()
+            : 'غیرتعیین‌شده';
+    return 'مبایعه‌نامه $cat — $party ($date)';
+  }
+
+  Future<void> _loadSavedContracts() async {
+    final metas = AppStore.loadContractMetas();
+    if (mounted) setState(() => _savedContracts = metas);
+  }
+
+  Future<void> _saveDraft() async {
+    final data = _exportForm();
+    final title = _draftTitle();
+    await AppStore.saveContract(_draftId, data, title);
+    await _loadSavedContracts();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('قرارداد با موفقیت ذخیره شد و در تاریخچه نگهداری می‌شود.'),
+      ),
+    );
+  }
+
+  Future<void> _loadDraft(String id) async {
+    final data = AppStore.loadContract(id);
+    if (data.isEmpty) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('اطلاعات قرارداد یافت نشد.')),
+      );
+      return;
+    }
+    if (!mounted) return;
+    setState(() {
+      _draftId = id;
+      _importForm(data);
+      _showHome = false;
+      _currentStep = 0;
+    });
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('قرارداد انتخاب‌شده بارگذاری شد.')),
+    );
+  }
+
+  Future<void> _deleteDraft(String id) async {
+    final meta = _savedContracts.firstWhere((m) => m.id == id);
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('حذف قرارداد'),
+        content: Text('قرارداد «${meta.title}» حذف شود؟ این عمل غیرقابل بازگشت است.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('انصراف'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('حذف'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    await AppStore.deleteContract(id);
+    await _loadSavedContracts();
+  }
+
+  // ───────────────────────────────────────────────
+  // نقش کاربر + پیش‌پرروش اطلاعات از پروفایل لاگین‌شده
+  // ───────────────────────────────────────────────
+  void _setRole(String role) {
+    setState(() => _userRole = role);
+    if (role != 'هیچکدام') {
+      _prefillFromProfile(role);
+    }
+  }
+
+  void _prefillFromProfile(String role) {
+    if (!SupabaseAuthClient.isLoggedIn) return;
+    final email = SupabaseAuthClient.email;
+    if (email == null) return;
+    final profile = AppStore.loadProfile(email);
+    if (profile == null || !profile.isFilled) return;
+    _fillParty(profile, isSeller: role == 'فروشنده');
+  }
+
+  void _fillParty(ProfileData p, {required bool isSeller}) {
+    if (isSeller) {
+      _sellerName.text = p.name;
+      _sellerFather.text = p.father;
+      _sellerNationalId.text = p.nationalId;
+      _sellerIdNo.text = p.idNo;
+      _sellerPhone.text = p.phone;
+      _sellerAddress.text = p.address;
+    } else {
+      _buyerName.text = p.name;
+      _buyerFather.text = p.father;
+      _buyerNationalId.text = p.nationalId;
+      _buyerIdNo.text = p.idNo;
+      _buyerPhone.text = p.phone;
+      _buyerAddress.text = p.address;
+    }
+  }
+
   String _buildContractText() {
     final v = _vehicleCategory;
     final activeClauses = widget.clauses.where((c) => c.enabled).toList();
@@ -509,11 +875,158 @@ ${_otherAgreements.text.trim().isEmpty ? '' : '\nسایر توافقات حین 
 ''';
   }
 
+  int _parseAmount(String s) =>
+      int.tryParse(s.replaceAll(RegExp(r'[^0-9]'), '')) ?? 0;
+
+  /// کلیدهای مربوط به مشخصات نمایشگاه — تنها فیلدهای **غير**اجباری.
+  static const Set<String> _galleryKeys = <String>{
+    'galleryName',
+    'galleryLicenseNo',
+    'galleryPhone',
+    'galleryAddress',
+  };
+
+  /// عنوان‌های فارسی هر فیلد برای پیام‌های validation.
+  Map<String, String> _fieldLabels() => {
+        'contractNo': 'شماره قرارداد',
+        'contractDate': 'تاریخ تنظیم',
+        'contractPlace': 'محل تنظیم قرارداد',
+        'cancellationTerms': 'شرایط و توضیحات فسخ',
+        'transferCostsNote': 'توضیحات هزینه‌های انتقال',
+        'notaryOffice': 'دفترخانه / مرکز تعویض پلاک',
+        'ownershipTransferMethod': 'جزئیات انتقال سند',
+        'otherAgreements': 'سایر توافقات حین معامله',
+        'disputeResolution': 'مرجع حل اختلاف',
+        'sellerName': 'نام فروشنده',
+        'sellerFather': 'نام پدر فروشنده',
+        'sellerNationalId': 'کد ملی فروشنده',
+        'sellerIdNo': 'شماره شناسنامه فروشنده',
+        'sellerPhone': 'تلفن فروشنده',
+        'sellerAddress': 'نشانی فروشنده',
+        'buyerName': 'نام خریدار',
+        'buyerFather': 'نام پدر خریدار',
+        'buyerNationalId': 'کد ملی خریدار',
+        'buyerIdNo': 'شماره شناسنامه خریدار',
+        'buyerPhone': 'تلفن خریدار',
+        'buyerAddress': 'نشانی خریدار',
+        'vehicleType': 'نوع $_vehicleCategory',
+        'vehicleModelYear': 'مدل و سال ساخت',
+        'vehicleColor': 'رنگ',
+        'plateNo': 'شماره پلاک انتظامی',
+        'plateLeft2': 'بخش اول پلاک',
+        'plateLetter': 'بخش دوم پلاک',
+        'plateRight3': 'بخش سوم پلاک',
+        'plateIran2': 'کد ایران پلاک',
+        'engineNo': 'شماره موتور',
+        'chassisNo': 'شماره شاسی (VIN)',
+        'docNo': 'شماره سند / برگ سبز',
+        'mileage': 'میزان کارکرد',
+        'totalPrice': 'کل بهای معامله (به عدد)',
+        'totalPriceWords': 'کل بهای معامله (به حروف)',
+        'prepayment': 'مبلغ پیش‌پرداخت / بیعانه',
+        'secondPayment': 'مبلغ پرداخت دوم',
+        'secondPaymentDate': 'تاریخ پرداخت دوم',
+        'remainingPayment': 'مبلغ تسویه نهایی',
+        'deliveryDate': 'تاریخ تحویل',
+        'deliveryTime': 'ساعت تحویل',
+        'deliveryPlace': 'محل تحویل',
+        'vehicleCondition': 'وضعیت $_vehicleCategory',
+        'transferDate': 'تاریخ تعویض پلاک / تنظیم سند',
+        'transferCostBy': 'مسئول هزینه‌های انتقال',
+        'penaltyAmount': 'مبلغ وجه التزام / خسارت فسخ',
+        'witness1Name': 'نام شاهد اول',
+        'witness1NationalId': 'کد ملی شاهد اول',
+        'witness2Name': 'نام شاهد دوم',
+        'witness2NationalId': 'کد ملی شاهد دوم',
+        'signDate': 'تاریخ امضای قرارداد',
+      };
+
+  /// بررسی تمام فیلدهای اجباری (به‌جز نمایشگاه) و تطابق مبالغ.
+  /// یک فیلد با علامت «-» به‌عنوان跳过ِ معتبر می‌ماند.
+  bool _validate() {
+    final missing = <String>[];
+    final labels = _fieldLabels();
+
+    for (final e in _controllers().entries) {
+      if (_galleryKeys.contains(e.key)) continue;
+      if (e.value.text.trim().isEmpty) {
+        missing.add(labels[e.key] ?? e.key);
+      }
+    }
+
+    // تناقض مبالغ: پیش‌پرداخت + پرداخت دوم + مانده باید با کل بهای معامله مطابقت داشته باشد.
+    final total = _parseAmount(_totalPrice.text);
+    final pre = _parseAmount(_prepayment.text);
+    final second = _parseAmount(_secondPayment.text);
+    final remaining = _parseAmount(_remainingPayment.text);
+    if (_totalPrice.text.trim().isNotEmpty &&
+        (_prepayment.text.trim().isNotEmpty ||
+            _secondPayment.text.trim().isNotEmpty ||
+            _remainingPayment.text.trim().isNotEmpty)) {
+      final sum = pre + second + remaining;
+      if (sum != total) {
+        missing.add(
+          'مجموع پرداخت‌ها (${pre + second + remaining}) با کل بهای معامله ($total) مطابقت ندارد',
+        );
+      }
+    }
+
+    if (missing.isNotEmpty) {
+      showDialog(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('بررسی اطلاعات قرارداد'),
+          content: SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  'لطفاً موارد زیر را تکمیل کنید (می‌توانید برای跳过ِ فیلد، «-» بنویسید):',
+                  style: Theme.of(ctx).textTheme.bodyMedium,
+                ),
+                const SizedBox(height: AppSpacing.sm),
+                ...missing.map((e) => Padding(
+                      padding: const EdgeInsets.only(bottom: AppSpacing.xs),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Icon(Icons.warning_amber_outlined,
+                              size: 18, color: Colors.redAccent),
+                          const SizedBox(width: AppSpacing.sm),
+                          Expanded(
+                            child: Text(e,
+                                style: const TextStyle(fontSize: 13)),
+                          ),
+                        ],
+                      ),
+                    )),
+              ],
+            ),
+          ),
+          actions: [
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('بررسی کنید'),
+            ),
+          ],
+        ),
+      );
+      return false;
+    }
+    return true;
+  }
+
   void _openPreview() {
+    if (!_validate()) return;
     Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) => ContractPreviewPage(
           title: 'مبایعه‌نامه فروش $_vehicleCategory',
+          contractNo: _contractNo.text.trim().isNotEmpty
+              ? _contractNo.text.trim()
+              : _draftId,
+          contractId: _draftId,
           contractText: _buildContractText(),
           signatures: [
             PdfSignatureData(
@@ -535,6 +1048,42 @@ ${_otherAgreements.text.trim().isEmpty ? '' : '\nسایر توافقات حین 
               role: 'شاهد دوم',
               name: _val(_witness2Name, '—'),
               strokes: _witness2Signature,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// بازکردنِ پیش‌نمایش و خروجی PDF برای نمونه‌ی قرارداد با داده‌های فیک.
+  void _openSamplePreview() {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => ContractPreviewPage(
+          title: 'مبایعه‌نامه فروش خودرو (نمونه)',
+          contractNo: '۱۴۰۵۱۱۰۵-۰۹۳۰-۴۸۲۱',
+          contractId: 'sample',
+          contractText: buildSampleContractText(),
+          signatures: const [
+            PdfSignatureData(
+              role: 'فروشنده',
+              name: 'علی رحمانی',
+              strokes: const [],
+            ),
+            PdfSignatureData(
+              role: 'خریدار',
+              name: 'فاطمه احمدی',
+              strokes: const [],
+            ),
+            PdfSignatureData(
+              role: 'شاهد اول',
+              name: 'مهدی ملک‌نژاد',
+              strokes: const [],
+            ),
+            PdfSignatureData(
+              role: 'شاهد دوم',
+              name: 'سارا احمدی',
+              strokes: const [],
             ),
           ],
         ),
@@ -783,6 +1332,18 @@ ${_otherAgreements.text.trim().isEmpty ? '' : '\nسایر توافقات حین 
         content: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            const SectionTitle(title: 'نقش شما در این معامله'),
+            const SizedBox(height: AppSpacing.sm),
+            SegmentedButton<String>(
+              segments: const [
+                ButtonSegment(value: 'خریدار', label: Text('خریدار')),
+                ButtonSegment(value: 'فروشنده', label: Text('فروشنده')),
+                ButtonSegment(value: 'هیچکدام', label: Text('واسطه')),
+              ],
+              selected: {_userRole},
+              onSelectionChanged: (s) => _setRole(s.first),
+            ),
+            const SizedBox(height: AppSpacing.lg),
             SegmentedButton<String>(
               segments: const [
                 ButtonSegment(
@@ -1646,6 +2207,112 @@ ${_otherAgreements.text.trim().isEmpty ? '' : '\nسایر توافقات حین 
                 ),
               ),
               const SizedBox(height: AppSpacing.sm),
+              // نمونه‌ی نتیجه‌ی نهایی — با داده‌های فیک برای دیدن result نهایی
+              const SizedBox(height: AppSpacing.xl),
+              const SectionTitle(
+                title: 'نمونه‌ی نتیجه‌ی نهایی قرارداد',
+                trailing: TextButton(
+                  onPressed: _openSamplePreview,
+                  child: const Text('بازبینی و امضا'),
+                ),
+              ),
+              const SizedBox(height: AppSpacing.md),
+              Card(
+                child: ExpansionTile(
+                  title: const Text(
+                    'متن کامل مبایعه‌نامه با داده‌های نمونه',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w700,
+                      fontSize: 13.5,
+                    ),
+                  ),
+                  subtitle: const Text(
+                    'برای آشنایی با ساختار و result نهایی پس از پر کردن فیلدها',
+                    style: TextStyle(fontSize: 12, color: Colors.black54),
+                  ),
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.all(AppSpacing.md),
+                      child: SelectableText(
+                        buildSampleContractText(),
+                        style: const TextStyle(fontSize: 12, height: 1.8),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              // بخش قراردادهای ذخیره‌شده
+              if (_savedContracts.isNotEmpty) ...[
+                const SizedBox(height: AppSpacing.xl),
+                SectionTitle(
+                  title: 'قراردادهای ذخیره‌شده',
+                  trailing: TextButton(
+                    onPressed: _loadSavedContracts,
+                    child: const Text('بروزرسانی'),
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.md),
+                for (final m in _savedContracts)
+                  GlassCard(
+                    onTap: () => _loadDraft(m.id),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: AppSpacing.md,
+                      vertical: AppSpacing.md,
+                    ),
+                    child: Row(
+                      children: [
+                        Container(
+                          width: 40,
+                          height: 40,
+                          decoration: BoxDecoration(
+                            color: colorScheme.primary.withValues(alpha: 0.10),
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Icon(
+                            Icons.description_outlined,
+                            size: 20,
+                            color: colorScheme.primary,
+                          ),
+                        ),
+                        const SizedBox(width: AppSpacing.md),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                m.title,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: Theme.of(context)
+                                    .textTheme
+                                    .titleSmall?
+                                    .copyWith(
+                                        fontWeight: FontWeight.w600),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                '${toJalaliDateString(m.savedAt)}  •  ذخیره‌شده',
+                                style: Theme.of(context)
+                                    .textTheme
+                                    .bodySmall,
+                              ),
+                            ],
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: 'حذف',
+                          icon: Icon(
+                            Icons.delete_outline,
+                            size: 20,
+                            color: colorScheme.error,
+                          ),
+                          onPressed: () => _deleteDraft(m.id),
+                        ),
+                      ],
+                    ),
+                  ),
+                const SizedBox(height: AppSpacing.sm),
+              ],
             ],
           ],
         ),
@@ -1693,6 +2360,11 @@ ${_otherAgreements.text.trim().isEmpty ? '' : '\nسایر توافقات حین 
         ),
         title: const Text('تنظیم مبایعه‌نامه'),
         actions: [
+          IconButton(
+            tooltip: 'ذخیره قرارداد در تاریخچه',
+            icon: const Icon(Icons.save_outlined),
+            onPressed: _saveDraft,
+          ),
           IconButton(
             tooltip: widget.isDark ? 'حالت روشن' : 'حالت تاریک',
             icon: Icon(
@@ -1856,76 +2528,6 @@ class _VehicleQuickButton extends StatelessWidget {
             style: Theme.of(context).textTheme.titleSmall?.copyWith(
                   color: colorScheme.onSurface,
                 ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _RecentContractTile extends StatelessWidget {
-  final String title;
-  final String date;
-  final String status;
-  final bool isSigned;
-  final IconData icon;
-  final VoidCallback onTap;
-
-  const _RecentContractTile({
-    required this.title,
-    required this.date,
-    required this.status,
-    required this.isSigned,
-    required this.icon,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    return GlassCard(
-      onTap: onTap,
-      padding: const EdgeInsets.symmetric(
-        horizontal: AppSpacing.md,
-        vertical: AppSpacing.md,
-      ),
-      child: Row(
-        children: [
-          Container(
-            width: 44,
-            height: 44,
-            decoration: BoxDecoration(
-              color: colorScheme.primary.withValues(alpha: 0.10),
-              borderRadius: BorderRadius.circular(14),
-            ),
-            child: Icon(icon, size: 22, color: colorScheme.primary),
-          ),
-          const SizedBox(width: AppSpacing.md),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.titleSmall,
-                ),
-                const SizedBox(height: 3),
-                Text(date, style: Theme.of(context).textTheme.bodySmall),
-              ],
-            ),
-          ),
-          StatusBadge(
-            label: status,
-            isSuccess: isSigned,
-            isWarning: !isSigned,
-          ),
-          const SizedBox(width: 4),
-          Icon(
-            Icons.chevron_right_rounded,
-            size: 20,
-            color: colorScheme.onSurfaceVariant,
           ),
         ],
       ),
@@ -2345,7 +2947,7 @@ class _LawsAndFeedbackPageState extends State<LawsAndFeedbackPage> {
       const SnackBar(
         duration: Duration(seconds: 5),
         content: Text(
-          'پیشنهاد ثبت و کپی شد! برای ارسال، آن را در تلگرام یا اینستاگرام به @amirr_m1997 بفرستید.',
+          'پیشنهاد با موفقیت ذخیره شد و در لیست نمایش داده می‌شود. متن نیز برای ارسال کپی شد.',
         ),
       ),
     );
@@ -2573,7 +3175,7 @@ class SignaturePainter extends CustomPainter {
   bool shouldRepaint(covariant SignaturePainter oldDelegate) => true;
 }
 
-class SignaturePad extends StatelessWidget {
+class SignaturePad extends StatefulWidget {
   final String label;
   final List<List<Offset>> strokes;
   final VoidCallback onChanged;
@@ -2588,60 +3190,80 @@ class SignaturePad extends StatelessWidget {
   });
 
   @override
+  State<SignaturePad> createState() => _SignaturePadState();
+}
+
+class _SignaturePadState extends State<SignaturePad> {
+  int? _activePointer;
+  List<Offset>? _currentStroke;
+
+  void _startStroke(PointerEvent e) {
+    final stroke = <Offset>[e.position];
+    widget.strokes.add(stroke);
+    _currentStroke = stroke;
+    _activePointer = e.pointer;
+    widget.onChanged();
+    widget.onSigningChanged?.call(true);
+  }
+
+  void _moveStroke(PointerEvent e) {
+    if (_activePointer != e.pointer || _currentStroke == null) return;
+    _currentStroke!.add(e.position);
+    widget.onChanged();
+  }
+
+  void _endStroke(PointerEvent e) {
+    if (_activePointer == e.pointer) {
+      _activePointer = null;
+      _currentStroke = null;
+      widget.onSigningChanged?.call(false);
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
-    final hasSignature = strokes.isNotEmpty;
+    final hasSignature = widget.strokes.isNotEmpty;
     return SignatureCard(
-      label: label,
+      label: widget.label,
       hasSignature: hasSignature,
       onClear: () {
-        strokes.clear();
-        onChanged();
+        widget.strokes.clear();
+        widget.onChanged();
       },
       child: Listener(
-        onPointerDown: (_) => onSigningChanged?.call(true),
-        onPointerUp: (_) => onSigningChanged?.call(false),
-        onPointerCancel: (_) => onSigningChanged?.call(false),
+        onPointerDown: _startStroke,
+        onPointerMove: _moveStroke,
+        onPointerUp: _endStroke,
+        onPointerCancel: _endStroke,
         child: AnimatedContainer(
-        duration: const Duration(milliseconds: 220),
-        height: 220,
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(18),
-          border: Border.all(
-            color: hasSignature
-                ? colorScheme.primary.withValues(alpha: 0.65)
-                : colorScheme.outlineVariant,
-            width: hasSignature ? 1.5 : 1,
+          duration: const Duration(milliseconds: 220),
+          height: 220,
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(
+              color: hasSignature
+                  ? colorScheme.primary.withValues(alpha: 0.65)
+                  : colorScheme.outlineVariant,
+              width: hasSignature ? 1.5 : 1,
+            ),
           ),
-        ),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(18),
-          child: Stack(
-            children: [
-              Positioned(
-                left: 24,
-                right: 24,
-                bottom: 42,
-                child: Container(
-                  height: 1,
-                  color: Colors.black.withValues(alpha: 0.08),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(18),
+            child: Stack(
+              children: [
+                Positioned(
+                  left: 24,
+                  right: 24,
+                  bottom: 42,
+                  child: Container(
+                    height: 1,
+                    color: Colors.black.withValues(alpha: 0.08),
+                  ),
                 ),
-              ),
-              GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onPanStart: (details) {
-                  strokes.add([details.localPosition]);
-                  onChanged();
-                },
-                onPanUpdate: (details) {
-                  if (strokes.isNotEmpty) {
-                    strokes.last.add(details.localPosition);
-                    onChanged();
-                  }
-                },
-                child: CustomPaint(
-                  painter: SignaturePainter(strokes: strokes),
+                CustomPaint(
+                  painter: SignaturePainter(strokes: widget.strokes),
                   child: hasSignature
                       ? const SizedBox.expand()
                       : Center(
@@ -2666,10 +3288,9 @@ class SignaturePad extends StatelessWidget {
                           ),
                         ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
-        ),
         ),
       ),
     );
@@ -2678,12 +3299,16 @@ class SignaturePad extends StatelessWidget {
 
 class ContractPreviewPage extends StatefulWidget {
   final String title;
+  final String contractNo;
+  final String contractId;
   final String contractText;
   final List<PdfSignatureData> signatures;
 
   const ContractPreviewPage({
     super.key,
     required this.title,
+    required this.contractNo,
+    required this.contractId,
     required this.contractText,
     required this.signatures,
   });
@@ -2915,10 +3540,13 @@ class _ContractPreviewPageState extends State<ContractPreviewPage> {
                           ),
                           const SizedBox(height: 2),
                           Text(
-                            '۱۴۰۵-${(widget.contractText.hashCode.abs() % 90000 + 10000)}',
-                            style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                                  fontWeight: FontWeight.w800,
-                                ),
+                            widget.contractNo.isNotEmpty
+                                ? widget.contractNo
+                                : widget.contractId,
+                            style: Theme.of(context)
+                                .textTheme
+                                .titleMedium?
+                                .copyWith(fontWeight: FontWeight.w800),
                           ),
                         ],
                       ),

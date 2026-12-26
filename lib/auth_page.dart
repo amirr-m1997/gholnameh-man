@@ -1,74 +1,10 @@
-import 'dart:convert';
-import 'dart:io';
-
 import 'package:flutter/material.dart';
-import 'package:url_launcher/url_launcher.dart';
 
-import 'supabase_config.dart';
+import 'auth/oauth_controller.dart';
+import 'auth/supabase_auth.dart';
+import 'profile_page.dart';
 import 'theme/app_theme.dart';
 import 'widgets/design_system.dart';
-
-/// کلاینت سبک Supabase Auth با REST API بدون نیاز به هیچ پکیج اضافی.
-class SupabaseAuthClient {
-  static String? currentEmail;
-  static String? accessToken;
-
-  static bool get isLoggedIn => accessToken != null && currentEmail != null;
-
-  static void signOut() {
-    currentEmail = null;
-    accessToken = null;
-  }
-
-  static Future<String?> _postAuth(
-    String path,
-    Map<String, dynamic> body,
-  ) async {
-    final client = HttpClient();
-    try {
-      final uri = Uri.parse('${SupabaseConfig.url}$path');
-      final request = await client.postUrl(uri);
-      request.headers.set('apikey', SupabaseConfig.publishableKey);
-      request.headers.set('Content-Type', 'application/json');
-      request.add(utf8.encode(jsonEncode(body)));
-      final response = await request.close();
-      final responseText = await response.transform(utf8.decoder).join();
-      final data = responseText.isEmpty
-          ? <String, dynamic>{}
-          : jsonDecode(responseText) as Map<String, dynamic>;
-
-      if (response.statusCode >= 200 && response.statusCode < 300) {
-        accessToken = data['access_token'] as String?;
-        final user = data['user'] as Map<String, dynamic>?;
-        currentEmail = (user?['email'] as String?) ?? (body['email'] as String?);
-        return null;
-      }
-      return (data['msg'] ??
-              data['error_description'] ??
-              data['message'] ??
-              'خطا در ارتباط با سرور (${response.statusCode})')
-          .toString();
-    } catch (e) {
-      return 'خطا در اتصال به اینترنت: $e';
-    } finally {
-      client.close(force: true);
-    }
-  }
-
-  static Future<String?> signIn(String email, String password) {
-    return _postAuth('/auth/v1/token?grant_type=password', {
-      'email': email.trim(),
-      'password': password,
-    });
-  }
-
-  static Future<String?> signUp(String email, String password) {
-    return _postAuth('/auth/v1/signup', {
-      'email': email.trim(),
-      'password': password,
-    });
-  }
-}
 
 class AuthPage extends StatefulWidget {
   const AuthPage({super.key});
@@ -82,9 +18,22 @@ class _AuthPageState extends State<AuthPage> {
   final _passwordCtrl = TextEditingController();
   bool _isSignUp = false;
   bool _loading = false;
+  late final ValueListenable<bool> _authChanged;
+
+  @override
+  void initState() {
+    super.initState();
+    _authChanged = SupabaseAuthClient.authChanged;
+    _authChanged.addListener(_onAuthChanged);
+  }
+
+  void _onAuthChanged() {
+    if (mounted) setState(() {});
+  }
 
   @override
   void dispose() {
+    _authChanged.removeListener(_onAuthChanged);
     _emailCtrl.dispose();
     _passwordCtrl.dispose();
     super.dispose();
@@ -117,17 +66,34 @@ class _AuthPageState extends State<AuthPage> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(error)),
       );
-    } else {
+    } else if (_isSignUp) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
+        const SnackBar(
           content: Text(
-            _isSignUp
-                ? 'ثبت‌نام انجام شد! در صورت نیاز ایمیل خود را تایید کنید.'
-                : 'خوش آمدید، ورود با موفقیت انجام شد.',
+            'ثبت‌نام انجام شد! در صورت نیاز ایمیل خود را تایید کنید.',
           ),
         ),
       );
-      setState(() {});
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('خوش آمدید، ورود با موفقیت انجام شد.'),
+        ),
+      );
+    }
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _signInWithGoogle() async {
+    try {
+      await OAuthController.startGoogleSignIn();
+      // پاسخ در اثر redirection از شنونده‌ی global (در main) گرفته می‌شود و
+      // sessش از طریق authChanged به UI اطلاع می‌رسد.
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('خطا در بازکردن مرورگر: $e')),
+      );
     }
   }
 
@@ -135,6 +101,7 @@ class _AuthPageState extends State<AuthPage> {
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     final loggedIn = SupabaseAuthClient.isLoggedIn;
+    final provider = SupabaseAuthClient.provider;
 
     return Scaffold(
       appBar: AppBar(
@@ -176,7 +143,7 @@ class _AuthPageState extends State<AuthPage> {
                   const SizedBox(height: 6),
                   Text(
                     loggedIn
-                        ? 'شما با ایمیل ${SupabaseAuthClient.currentEmail} وارد شده‌اید.'
+                        ? 'شما با ایمیل ${SupabaseAuthClient.email} وارد شده‌اید'
                         : 'برای بهره‌مندی از قابلیت‌های آنلاین آینده، با ایمیل وارد شوید یا ثبت‌نام کنید.',
                     style: TextStyle(
                       fontFamily: AppTheme.fontFamily,
@@ -195,24 +162,35 @@ class _AuthPageState extends State<AuthPage> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    const StatusBadge(
-                      label: 'متصل به Supabase',
+                    StatusBadge(
+                      label: provider == 'google'
+                          ? 'ورود با گوگل'
+                          : 'متصل به Supabase',
                       isSuccess: true,
                       icon: Icons.check_circle_rounded,
                     ),
                     const SizedBox(height: AppSpacing.md),
                     Text(
-                      SupabaseAuthClient.currentEmail ?? '',
+                      SupabaseAuthClient.email ?? '',
                       textDirection: TextDirection.ltr,
                       style: Theme.of(context).textTheme.titleMedium,
                     ),
                     const SizedBox(height: AppSpacing.lg),
+                    PrimaryButton(
+                      label: 'ویرایش پروفایل کاربری',
+                      icon: Icons.person_outline,
+                      onPressed: () => Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) => const ProfilePage(),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: AppSpacing.sm),
                     SecondaryOutlinedButton(
                       label: 'خروج از حساب کاربری',
                       icon: Icons.logout_rounded,
-                      onPressed: () {
-                        SupabaseAuthClient.signOut();
-                        setState(() {});
+                      onPressed: () async {
+                        await SupabaseAuthClient.signOut();
                       },
                     ),
                   ],
@@ -266,24 +244,7 @@ class _AuthPageState extends State<AuthPage> {
                     SecondaryOutlinedButton(
                       label: 'ورود با حساب گوگل (Google)',
                       icon: Icons.g_mobiledata_rounded,
-                      onPressed: () async {
-                        final uri = Uri.parse(
-                          '${SupabaseConfig.url}/auth/v1/authorize?provider=google',
-                        );
-                        final ok = await launchUrl(
-                          uri,
-                          mode: LaunchMode.externalApplication,
-                        );
-                        if (!ok && context.mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content: Text(
-                                'امکان باز کردن صفحه ورود با گوگل وجود نداشت.',
-                              ),
-                            ),
-                          );
-                        }
-                      },
+                      onPressed: _loading ? null : _signInWithGoogle,
                     ),
                     const SizedBox(height: AppSpacing.sm),
                     Text(
