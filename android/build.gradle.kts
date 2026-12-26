@@ -16,6 +16,13 @@ subprojects {
     project.layout.buildDirectory.value(newSubprojectBuildDir)
 }
 subprojects {
+    afterEvaluate {
+        extensions.findByType<com.android.build.gradle.LibraryExtension>()?.apply {
+            ndkVersion = "30.0.16248370"
+        }
+    }
+}
+subprojects {
     project.evaluationDependsOn(":app")
 }
 
