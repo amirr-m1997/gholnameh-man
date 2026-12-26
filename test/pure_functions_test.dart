@@ -12,7 +12,7 @@ void main() {
     test('تاریخ‌های متضاد را به‌صورت وفادار و Monotonic تبدیل می‌کند', () {
       final early = toJalaliDateString(DateTime.utc(2019, 1, 1));
       final later = toJalaliDateString(DateTime.utc(2026, 1, 1));
-      expect(early.compareTo(later), isLessThan(0));
+      expect(early.compareTo(later), lessThan(0));
     });
 
     test('برای زمان‌های مختلف با formatِ درست دست می‌یابد', () {

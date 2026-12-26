@@ -87,7 +87,7 @@ abstract final class OAuthController {
     if (kIsWeb) {
       // در وب، redirect مستقیماً به originِ اپ برگشته می‌شود — از Uri.base می‌خوانیم.
       handle(Uri.base);
-      _sub = AppLinks().linkStream.listen(
+      _sub = AppLinks().uriLinkStream.listen(
         handle,
         onError: (_) {},
       );
@@ -98,7 +98,7 @@ abstract final class OAuthController {
         },
         onError: (_) {},
       );
-      _sub = AppLinks().linkStream.listen(
+      _sub = AppLinks().uriLinkStream.listen(
         handle,
         onError: (_) {},
       );

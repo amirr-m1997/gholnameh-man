@@ -374,8 +374,8 @@ class _ContractFormPageState extends State<ContractFormPage> {
   /// شناسه‌ی منحصربه‌فرد برای هر پیش‌نویس/قرارداد ذخیره‌شده.
   static String _newId() {
     final now = DateTime.now();
-    return '${now.microsecondsSinceEpoch.toString(36)}'
-        '${now.millisecondsSinceEpoch.toString(36)}';
+    return '${now.microsecondsSinceEpoch.toRadixString(36)}'
+        '${now.millisecondsSinceEpoch.toRadixString(36)}';
   }
 
   /// شماره‌ی قرارداد: تاریخ شمسی + ساعت + دقیقه + ۴ رقم سريال دستگاه.
@@ -2209,7 +2209,7 @@ ${_otherAgreements.text.trim().isEmpty ? '' : '\nسایر توافقات حین 
               const SizedBox(height: AppSpacing.sm),
               // نمونه‌ی نتیجه‌ی نهایی — با داده‌های فیک برای دیدن result نهایی
               const SizedBox(height: AppSpacing.xl),
-              const SectionTitle(
+              SectionTitle(
                 title: 'نمونه‌ی نتیجه‌ی نهایی قرارداد',
                 trailing: TextButton(
                   onPressed: _openSamplePreview,
@@ -2285,9 +2285,8 @@ ${_otherAgreements.text.trim().isEmpty ? '' : '\nسایر توافقات حین 
                                 overflow: TextOverflow.ellipsis,
                                 style: Theme.of(context)
                                     .textTheme
-                                    .titleSmall?
-                                    .copyWith(
-                                        fontWeight: FontWeight.w600),
+                                    .titleSmall
+                                    ?.copyWith(fontWeight: FontWeight.w600),
                               ),
                               const SizedBox(height: 2),
                               Text(
@@ -3545,8 +3544,8 @@ class _ContractPreviewPageState extends State<ContractPreviewPage> {
                                 : widget.contractId,
                             style: Theme.of(context)
                                 .textTheme
-                                .titleMedium?
-                                .copyWith(fontWeight: FontWeight.w800),
+                                .titleMedium
+                                ?.copyWith(fontWeight: FontWeight.w800),
                           ),
                         ],
                       ),

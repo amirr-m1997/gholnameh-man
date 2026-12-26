@@ -17,7 +17,7 @@ dependencies:
   shared_preferences: ^2.3.0
 
   # مدیریت deep-link برای بازگشت safe از جریان OAuth گوگل
-  app_links: ^4.0.0
+  app_links: ^6.4.0
 
   # HTTP client سازگار با وب و موبایل (به‌جای dart:io که بر روی وب compile نمی‌شود)
   http: ^1.2.0

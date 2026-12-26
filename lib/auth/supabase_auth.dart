@@ -68,7 +68,7 @@ abstract final class SupabaseAuthClient {
         },
         body: utf8.encode(jsonEncode(body)),
       );
-      final responseText = utf8.decode(response.body);
+      final responseText = utf8.decode(response.bodyBytes);
       final data = responseText.isEmpty
           ? <String, dynamic>{}
           : jsonDecode(responseText) as Map<String, dynamic>;

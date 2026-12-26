@@ -126,7 +126,8 @@ abstract final class AppStore {
           );
         })
         .toList()
-      ..reverse();
+        .reversed
+        .toList();
   }
 
   static Future<void> saveSuggestions(List<UserSuggestion> suggestions) async {
@@ -156,7 +157,7 @@ abstract final class AppStore {
         savedAt: savedAt != null ? DateTime.parse(savedAt) : DateTime.now(),
       ));
     }
-    return metas..reverse();
+    return metas.reversed.toList();
   }
 
   static Map<String, dynamic> loadContract(String id) {
