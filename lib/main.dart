@@ -1017,7 +1017,9 @@ ${_otherAgreements.text.trim().isEmpty ? '' : '\nسایر توافقات حین 
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             backgroundColor: Colors.red.shade700,
-            content: Text('لطفاً فیلد «${entry.value}» را تکمیل کنید.'),
+            content: Text(
+              'لطفاً فیلد «${entry.value}» را تکمیل کنید (اگر نمی‌خواهید پر کنید، - بگذارید).',
+            ),
           ),
         );
         return false;
@@ -1066,7 +1068,7 @@ ${_otherAgreements.text.trim().isEmpty ? '' : '\nسایر توافقات حین 
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text(
-                  'لطفاً تمام موارد زیر را تکمیل کنید (فقط بخش نمایشگاه اختیاری است):',
+                  'لطفاً تمام موارد زیر را تکمیل کنید (اگر نمی‌خواهید پر کنید، - بگذارید؛ بخش نمایشگاه اختیاری است):',
                   style: Theme.of(ctx).textTheme.bodyMedium,
                 ),
                 const SizedBox(height: AppSpacing.sm),
@@ -1397,6 +1399,7 @@ ${_otherAgreements.text.trim().isEmpty ? '' : '\nسایر توافقات حین 
         keyboardType: keyboardType,
         maxLines: maxLines,
         inputFormatters: inputFormatters,
+        onTapOutside: (_) => FocusManager.instance.primaryFocus?.unfocus(),
         decoration: InputDecoration(
           labelText: label,
           hintText: hint,
