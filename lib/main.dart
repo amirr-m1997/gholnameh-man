@@ -982,7 +982,7 @@ ${_otherAgreements.text.trim().isEmpty ? '' : '\nسایر توافقات حین 
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text(
-                  'لطفاً موارد زیر را تکمیل کنید (می‌توانید برای跳过ِ فیلد، «-» بنویسید):',
+                  'لطفاً تمام موارد زیر را تکمیل کنید (فقط بخش نمایشگاه اختیاری است):',
                   style: Theme.of(ctx).textTheme.bodyMedium,
                 ),
                 const SizedBox(height: AppSpacing.sm),
