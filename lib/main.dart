@@ -266,13 +266,13 @@ class ThousandsSeparatorInputFormatter extends TextInputFormatter {
       return const TextEditingValue(text: '');
     }
 
-    // تعداد اعداد واقع در عرضcursor در متن قدیم.
-    final oldCursor = oldValue.selection.baseOffset.clamp(
+    // تعداد ارقام قبل از مکان‌نما در متن جدید (newValue).
+    final newCursor = newValue.selection.baseOffset.clamp(
       0,
-      oldValue.text.length,
+      newValue.text.length,
     );
-    final cursorDigitCount = oldValue.text
-        .substring(0, oldCursor)
+    final cursorDigitCount = newValue.text
+        .substring(0, newCursor)
         .replaceAll(RegExp(r'[^0-9]'), '')
         .length;
 
