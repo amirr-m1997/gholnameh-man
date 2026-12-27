@@ -41,7 +41,12 @@ class EducationPage extends StatelessWidget {
           children: [
             // تب ۱: ۶ موضوع اصلی بررسی اصالت و سلامت
             ListView(
-              padding: const EdgeInsets.all(AppSpacing.lg),
+              padding: const EdgeInsets.fromLTRB(
+                AppSpacing.lg,
+                AppSpacing.lg,
+                AppSpacing.lg,
+                110,
+              ),
               children: [
                 const InfoBanner(
                   icon: Icons.verified_user_outlined,
@@ -141,7 +146,12 @@ class EducationPage extends StatelessWidget {
             ),
             // تب ۲: کارت‌های واکنش‌گرا به‌جای جدول‌های مستعد بیرون‌زدگی
             ListView(
-              padding: const EdgeInsets.all(AppSpacing.lg),
+              padding: const EdgeInsets.fromLTRB(
+                AppSpacing.lg,
+                AppSpacing.lg,
+                AppSpacing.lg,
+                110,
+              ),
               children: [
                 Text(
                   'قسمت‌های مهم برای بررسی تصادف سنگین',
