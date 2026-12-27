@@ -58,7 +58,7 @@ Future<void> printOrShareContractPdf({
     pw.MultiPage(
       pageTheme: pw.PageTheme(
         pageFormat: PdfPageFormat.a4,
-        margin: const pw.EdgeInsets.fromLTRB(26, 26, 26, 28),
+        margin: const pw.EdgeInsets.fromLTRB(20, 20, 20, 22),
         textDirection: pw.TextDirection.rtl,
         theme: baseFont != null
             ? pw.ThemeData.withFont(base: baseFont, bold: boldFont ?? baseFont)
@@ -66,10 +66,10 @@ Future<void> printOrShareContractPdf({
         buildBackground: (context) => pw.FullPage(
           ignoreMargins: true,
           child: pw.Padding(
-            padding: const pw.EdgeInsets.all(14),
+            padding: const pw.EdgeInsets.all(10),
             child: pw.Container(
               decoration: pw.BoxDecoration(
-                border: pw.Border.all(color: PdfColors.grey800, width: 1),
+                border: pw.Border.all(color: PdfColors.grey800, width: 0.9),
               ),
             ),
           ),
@@ -180,34 +180,34 @@ Future<void> printOrShareContractPdf({
       ),
       build: (context) => [
         pw.Padding(
-          padding: const pw.EdgeInsets.symmetric(horizontal: 12),
+          padding: const pw.EdgeInsets.symmetric(horizontal: 8),
           child: pw.Column(
             crossAxisAlignment: pw.CrossAxisAlignment.stretch,
             children: [
               for (final line in paragraphs)
                 pw.Padding(
                   padding: pw.EdgeInsets.only(
-                    top: line.trimLeft().startsWith('ماده ') ? 6 : 0,
-                    bottom: 2.5,
+                    top: line.trimLeft().startsWith('ماده ') ? 4 : 0,
+                    bottom: 1.5,
                   ),
                   child: pw.Text(
                     line.isEmpty ? ' ' : line,
                     textAlign: pw.TextAlign.justify,
                     style: pw.TextStyle(
-                      fontSize: line.trimLeft().startsWith('ماده ') ? 10 : 9.2,
+                      fontSize: line.trimLeft().startsWith('ماده ') ? 8.8 : 8.1,
                       fontWeight: line.trimLeft().startsWith('ماده ')
                           ? pw.FontWeight.bold
                           : pw.FontWeight.normal,
-                      lineSpacing: 2.6,
+                      lineSpacing: 1.5,
                       color: PdfColors.black,
                     ),
                   ),
                 ),
-              pw.SizedBox(height: 12),
+              pw.SizedBox(height: 6),
               // بخش توضیحات دستی برای نگارش با خودکار
               pw.Container(
                 width: double.infinity,
-                padding: const pw.EdgeInsets.all(8),
+                padding: const pw.EdgeInsets.all(6),
                 decoration: pw.BoxDecoration(
                   border: pw.Border.all(color: PdfColors.grey600, width: 0.7),
                   borderRadius: pw.BorderRadius.circular(4),
@@ -218,13 +218,13 @@ Future<void> printOrShareContractPdf({
                     pw.Text(
                       'توضیحات دستی (جهت نگارش با خودکار در صورت نیاز):',
                       style: pw.TextStyle(
-                        fontSize: 8.8,
+                        fontSize: 7.8,
                         fontWeight: pw.FontWeight.bold,
                       ),
                     ),
-                    for (int i = 0; i < 4; i++)
+                    for (int i = 0; i < 2; i++)
                       pw.Container(
-                        height: 18,
+                        height: 15,
                         decoration: const pw.BoxDecoration(
                           border: pw.Border(
                             bottom: pw.BorderSide(
@@ -238,24 +238,24 @@ Future<void> printOrShareContractPdf({
                   ],
                 ),
               ),
-              pw.SizedBox(height: 14),
-              pw.Divider(color: PdfColors.grey600, thickness: 0.7),
-              pw.SizedBox(height: 6),
+              pw.SizedBox(height: 8),
+              pw.Divider(color: PdfColors.grey600, thickness: 0.6),
+              pw.SizedBox(height: 4),
               pw.Text(
                 'امضا و تایید طرفین قرارداد:',
                 style: pw.TextStyle(
-                  fontSize: 9.8,
+                  fontSize: 8.6,
                   fontWeight: pw.FontWeight.bold,
                 ),
               ),
-              pw.SizedBox(height: 8),
+              pw.SizedBox(height: 5),
               pw.Wrap(
-                spacing: 10,
-                runSpacing: 10,
+                spacing: 8,
+                runSpacing: 8,
                 children: signatures.map((sig) {
                   return pw.Container(
-                    width: 245,
-                    height: 88,
+                    width: 248,
+                    height: 68,
                     padding: const pw.EdgeInsets.all(6),
                     decoration: pw.BoxDecoration(
                       border: pw.Border.all(color: PdfColors.grey600, width: 0.7),

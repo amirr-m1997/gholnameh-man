@@ -3258,7 +3258,7 @@ class _SignaturePadState extends State<SignaturePad> {
   List<Offset>? _currentStroke;
 
   void _startStroke(PointerEvent e) {
-    final stroke = <Offset>[e.position];
+    final stroke = <Offset>[e.localPosition];
     widget.strokes.add(stroke);
     _currentStroke = stroke;
     _activePointer = e.pointer;
@@ -3268,7 +3268,7 @@ class _SignaturePadState extends State<SignaturePad> {
 
   void _moveStroke(PointerEvent e) {
     if (_activePointer != e.pointer || _currentStroke == null) return;
-    _currentStroke!.add(e.position);
+    _currentStroke!.add(e.localPosition);
     widget.onChanged();
   }
 
