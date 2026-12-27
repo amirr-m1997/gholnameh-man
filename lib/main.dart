@@ -2039,6 +2039,14 @@ ${_otherAgreements.text.trim().isEmpty ? '' : '\nسایر توافقات حین 
                 ),
               ],
             ),
+            const SizedBox(height: AppSpacing.md),
+
+            // یک دکمه تمیز و مجزا در بالای صفحه برای دیدن «نمونه قرارداد نهایی»
+            SecondaryOutlinedButton(
+              label: 'نمونه قرارداد نهایی',
+              icon: Icons.visibility_outlined,
+              onPressed: _openSamplePreview,
+            ),
             const SizedBox(height: AppSpacing.xxl),
 
             // منوهای اصلی تنظیم قولنامه (مطابق فهرست خواسته‌شده)
@@ -2207,42 +2215,9 @@ ${_otherAgreements.text.trim().isEmpty ? '' : '\nسایر توافقات حین 
                 ),
               ),
               const SizedBox(height: AppSpacing.sm),
-              // نمونه‌ی نتیجه‌ی نهایی — با داده‌های فیک برای دیدن result نهایی
-              const SizedBox(height: AppSpacing.xl),
-              SectionTitle(
-                title: 'نمونه‌ی نتیجه‌ی نهایی قرارداد',
-                trailing: TextButton(
-                  onPressed: _openSamplePreview,
-                  child: const Text('بازبینی و امضا'),
-                ),
-              ),
-              const SizedBox(height: AppSpacing.md),
-              Card(
-                child: ExpansionTile(
-                  title: const Text(
-                    'متن کامل مبایعه‌نامه با داده‌های نمونه',
-                    style: TextStyle(
-                      fontWeight: FontWeight.w700,
-                      fontSize: 13.5,
-                    ),
-                  ),
-                  subtitle: const Text(
-                    'برای آشنایی با ساختار و result نهایی پس از پر کردن فیلدها',
-                    style: TextStyle(fontSize: 12, color: Colors.black54),
-                  ),
-                  children: [
-                    Padding(
-                      padding: const EdgeInsets.all(AppSpacing.md),
-                      child: SelectableText(
-                        buildSampleContractText(),
-                        style: const TextStyle(fontSize: 12, height: 1.8),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              // بخش قراردادهای ذخیره‌شده
-              if (_savedContracts.isNotEmpty) ...[
+            ],
+            // بخش قراردادهای ذخیره‌شده (فقط یک‌بار خارج از حلقه منوها)
+            if (_savedContracts.isNotEmpty) ...[
                 const SizedBox(height: AppSpacing.xl),
                 SectionTitle(
                   title: 'قراردادهای ذخیره‌شده',
@@ -2312,7 +2287,6 @@ ${_otherAgreements.text.trim().isEmpty ? '' : '\nسایر توافقات حین 
                   ),
                 const SizedBox(height: AppSpacing.sm),
               ],
-            ],
           ],
         ),
       ),
