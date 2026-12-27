@@ -942,6 +942,90 @@ ${_otherAgreements.text.trim().isEmpty ? '' : '\nسایر توافقات حین 
       };
 
   /// بررسی تمام فیلدهای اجباری (به‌جز نمایشگاه) و تطابق مبالغ.
+  bool _validateStep(int step) {
+    // مرحله ۱ (مشخصات نمایشگاه اتومبیل) اختیاری است.
+    if (step == 1) return true;
+
+    final Map<int, List<MapEntry<TextEditingController, String>>> stepFields = {
+      0: [
+        MapEntry(_contractNo, 'شماره قرارداد'),
+        MapEntry(_contractDate, 'تاریخ تنظیم'),
+        MapEntry(_contractPlace, 'محل تنظیم قرارداد'),
+      ],
+      2: [
+        MapEntry(_sellerName, 'نام و نام خانوادگی فروشنده'),
+        MapEntry(_sellerFather, 'نام پدر فروشنده'),
+        MapEntry(_sellerNationalId, 'شماره ملی فروشنده'),
+        MapEntry(_sellerIdNo, 'شماره شناسنامه فروشنده'),
+        MapEntry(_sellerPhone, 'تلفن همراه فروشنده'),
+        MapEntry(_sellerAddress, 'نشانی فروشنده'),
+        MapEntry(_buyerName, 'نام و نام خانوادگی خریدار'),
+        MapEntry(_buyerFather, 'نام پدر خریدار'),
+        MapEntry(_buyerNationalId, 'شماره ملی خریدار'),
+        MapEntry(_buyerIdNo, 'شماره شناسنامه خریدار'),
+        MapEntry(_buyerPhone, 'تلفن همراه خریدار'),
+        MapEntry(_buyerAddress, 'نشانی خریدار'),
+      ],
+      3: [
+        MapEntry(_vehicleType, 'نوع $_vehicleCategory'),
+        MapEntry(_vehicleModelYear, 'مدل و سال ساخت'),
+        MapEntry(_vehicleColor, 'رنگ'),
+        MapEntry(_plateNo, 'شماره پلاک انتظامی'),
+        MapEntry(_engineNo, 'شماره موتور'),
+        MapEntry(_chassisNo, 'شماره شاسی (VIN)'),
+        MapEntry(_docNo, 'شماره سند یا برگ سبز'),
+        MapEntry(_mileage, 'میزان کارکرد (کیلومتر)'),
+      ],
+      4: [
+        MapEntry(_deliveryDate, 'تاریخ تحویل $_vehicleCategory'),
+        MapEntry(_deliveryTime, 'ساعت تحویل'),
+        MapEntry(_deliveryPlace, 'محل تحویل'),
+        MapEntry(_secondPaymentDate, 'تاریخ پرداخت دوم / چک'),
+        MapEntry(_transferDate, 'تاریخ تعویض پلاک / تنظیم سند'),
+        MapEntry(_signDate, 'تاریخ امضای قرارداد'),
+      ],
+      5: [
+        MapEntry(_totalPrice, 'کل بهای معامله (به عدد)'),
+        MapEntry(_totalPriceWords, 'کل بهای معامله (به حروف)'),
+        MapEntry(_prepayment, 'مبلغ بیعانه / پیش‌پرداخت'),
+        MapEntry(_secondPayment, 'مبلغ پرداخت دوم / چک'),
+        MapEntry(_remainingPayment, 'مبلغ تسویه نهایی (باقی‌مانده)'),
+      ],
+      6: [
+        MapEntry(_penaltyAmount, 'مبلغ وجه التزام / خسارت فسخ'),
+        MapEntry(_cancellationTerms, 'توضیحات و شرایط تکمیلی فسخ'),
+      ],
+      7: [
+        MapEntry(_transferCostBy, 'مسئول هزینه‌های انتقال و تعویض پلاک'),
+        MapEntry(_transferCostsNote, 'توضیحات هزینه‌ها'),
+      ],
+      8: [
+        MapEntry(_notaryOffice, 'دفترخانه یا مرکز تعویض پلاک'),
+        MapEntry(_ownershipTransferMethod, 'جزئیات انتقال سند یا وکالت‌نامه'),
+      ],
+      9: [
+        MapEntry(_vehicleCondition, 'وضعیت فنی و بدنه $_vehicleCategory'),
+      ],
+      10: [
+        MapEntry(_otherAgreements, 'توافقات جانبی و شروط خاص طرفین'),
+      ],
+    };
+
+    final fields = stepFields[step] ?? const [];
+    for (final entry in fields) {
+      if (entry.key.text.trim().isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            backgroundColor: Colors.red.shade700,
+            content: Text('لطفاً فیلد «${entry.value}» را تکمیل کنید.'),
+          ),
+        );
+        return false;
+      }
+    }
+    return true;
+  }
+
   /// یک فیلد با علامت «-» به‌عنوان跳过ِ معتبر می‌ماند.
   bool _validate() {
     final missing = <String>[];
@@ -2437,7 +2521,7 @@ ${_otherAgreements.text.trim().isEmpty ? '' : '\nسایر توافقات حین 
                   onPressed: () {
                     if (isLastStep) {
                       _openPreview();
-                    } else {
+                    } else if (_validateStep(_currentStep)) {
                       setState(() => _currentStep++);
                     }
                   },
